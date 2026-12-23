@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.nixtify.setsound</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>setsound</name>
+  <summary>Quick sound settings</summary>
+  <description>
+    <p>
+      A panel that pops up on a shortcut. It sets the volume of your speakers, your microphone and every app,
+      and says which device each app uses.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.nixtify.setsound.desktop</launchable>
+  <url type="homepage">https://github.com/nixtify/setsound</url>
+  <url type="bugtracker">https://github.com/nixtify/setsound/issues</url>
+  <developer id="io.github.nixtify">
+    <name>nixtify</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-22"/>
+  </releases>
+</component>

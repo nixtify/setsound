@@ -1,0 +1,39 @@
+[package]
+name = "setsound"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+description = "Quick sound settings that pop up on a shortcut"
+license = "MIT"
+repository = "https://github.com/nixtify/setsound"
+
+default-run = "setsound"
+
+# What the shortcut starts. It knows nothing of GTK, because loading that takes longer than everything else.
+[[bin]]
+name = "setsound"
+path = "src/main.rs"
+
+# The window, which waits in the background.
+[[bin]]
+name = "setsound-panel"
+path = "src/panel.rs"
+
+[dependencies]
+anyhow = "1"
+async-channel = "2"
+gio-unix = { version = "0.22", features = ["v2_60"] }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+gtk4-layer-shell = "0.9"
+ico = "0.6"
+libpulse-binding = "2.30"
+libpulse-glib-binding = "2.29"
+pelite = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+signal-hook = "0.4.6"
+toml = "1"
+
+[profile.release]
+lto = "thin"
+strip = true

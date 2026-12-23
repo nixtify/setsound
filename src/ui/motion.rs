@@ -1,0 +1,77 @@
+//! Movement for the parts that are drawn by hand.
+
+use std::{cell::Cell, time::Duration};
+
+use gtk::{glib, prelude::*};
+
+/// A number that runs after another one like something on a spring.
+#[derive(Default)]
+pub struct Spring {
+    at: Cell<f64>,
+    speed: Cell<f64>,
+}
+
+impl Spring {
+    pub fn at(&self) -> f64 {
+        self.at.get()
+    }
+
+    pub fn jump(&self, to: f64) {
+        self.at.set(to);
+        self.speed.set(0.0);
+    }
+
+    /// Moves on by some seconds. A `bounce` of 0 stops right at the goal, 1 swings for long. Says whether it still moves.
+    pub fn step(&self, goal: f64, seconds: f64, bounce: f64) -> bool {
+        const STIFFNESS: f64 = 900.0;
+        let brake = 2.0 * STIFFNESS.sqrt() * (1.0 - bounce);
+        // Small steps, because one large one would throw the spring off after a pause.
+        let steps = (seconds / 0.004).ceil().clamp(1.0, 25.0);
+        let step = seconds.min(0.1) / steps;
+        for _ in 0..steps as u32 {
+            let speed =
+                self.speed.get() + ((goal - self.at.get()) * STIFFNESS - self.speed.get() * brake) * step;
+            self.speed.set(speed);
+            self.at.set(self.at.get() + speed * step);
+        }
+        let moves = (goal - self.at.get()).abs() > 0.001 || self.speed.get().abs() > 0.01;
+        if !moves {
+            self.jump(goal);
+        }
+        moves
+    }
+}
+
+/// Calls `step` before every picture with the time since the last one, for as long as it says that something moves.
+/// Nothing runs in between, so a window that stands still costs nothing.
+pub fn run<W: IsA<gtk::Widget>>(widget: &W, step: impl Fn(&W, f64) -> bool + 'static) {
+    let last = Cell::new(None::<i64>);
+    widget.add_tick_callback(move |widget, clock| {
+        let now = clock.frame_time();
+        let passed = last
+            .replace(Some(now))
+            .map_or(1.0 / 60.0, |last| Duration::from_micros((now - last).max(0) as u64).as_secs_f64());
+        let moves = step(widget, passed);
+        widget.queue_draw();
+        if moves { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn springs_arrive() {
+        for bounce in [0.0, 0.5] {
+            let spring = Spring::default();
+            let mut highest: f64 = 0.0;
+            for _ in 0..60 {
+                spring.step(1.0, 1.0 / 60.0, bounce);
+                highest = highest.max(spring.at());
+            }
+            assert_eq!(spring.at(), 1.0);
+            assert_eq!(highest > 1.02, bounce > 0.0);
+        }
+    }
+}

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=setsound
+Comment=Quick sound settings
+Exec=setsound
+Icon=io.github.nixtify.setsound
+Terminal=false
+Keywords=volume;audio;speaker;headset;microphone;mixer;mute;
+Categories=AudioVideo;Audio;Mixer;
+StartupNotify=false
+StartupWMClass=io.github.nixtify.setsound
