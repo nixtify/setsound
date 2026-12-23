@@ -121,10 +121,11 @@ impl App {
         view.turn.set(view.turn.get() + 1);
         if view.is_overlay {
             view.window.set_keyboard_mode(KeyboardMode::Exclusive);
+            // Always, because the surface can be the one that has just left, and it remembers.
+            view.accept_clicks(true);
         }
         if view.window.is_visible() {
             // It was just leaving, and turns around.
-            view.accept_clicks(true);
             view.window.add_css_class("open");
             return;
         }
