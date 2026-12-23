@@ -11,7 +11,8 @@ use super::{
 };
 use crate::{
     NAME,
-    config::{Animation, Appearance, Corners, Layout, Settings, WindowMode},
+    autostart::Autostart,
+    config::{Animation, Appearance, Corners, Layout, Settings, Size, WindowMode},
     paths,
     theme::{self, Source},
 };
@@ -20,9 +21,9 @@ pub fn fill(app: &Rc<App>, content: &gtk::Box) {
     clear(content);
     let is_wide = super::wide();
     let orientation = if is_wide { gtk::Orientation::Horizontal } else { gtk::Orientation::Vertical };
-    let sides = gtk::Box::new(orientation, px(16.0));
+    let sides = gtk::Box::new(orientation, px(24.0));
     sides.set_homogeneous(is_wide);
-    let [left, right] = [(); 2].map(|()| column(16.0));
+    let [left, right] = [(); 2].map(|()| column(24.0));
     sound_section(app, &left);
     apps_section(app, &left);
     opening_section(app, &right);
@@ -33,6 +34,9 @@ pub fn fill(app: &Rc<App>, content: &gtk::Box) {
     let version = format!("{NAME} {}  ·  {}", env!("CARGO_PKG_VERSION"), paths::display(&Settings::path()));
     let about = label(&version, &["caption"]);
     about.set_selectable(true);
+    // At the lower edge of the window, however short the page is.
+    about.set_vexpand(true);
+    about.set_valign(gtk::Align::End);
     content.append(&about);
 }
 
@@ -94,11 +98,20 @@ fn opening_section(app: &Rc<App>, page: &gtk::Box) {
     let ui = app.settings.borrow().ui.clone();
     let changing = Rc::clone(app);
     let ready = toggle(ui.ready, move |on| changing.change(|settings| settings.ui.ready = on));
-    section.add(&setting(
-        "Keep ready",
-        "Waits in the background, so that the shortcut opens it at once",
-        &ready,
-    ));
+    let words = match app.autostart.get() {
+        None | Some(Autostart::Works) => {
+            "Starts with the desktop and waits, so that the shortcut always opens it at once"
+        }
+        Some(Autostart::NotInstalled) => {
+            "Waits after the first start, so that the shortcut opens it at once. It will start with the desktop once it is \
+             installed"
+        }
+        Some(Autostart::NoSession) => {
+            "Waits after the first start, so that the shortcut opens it at once. Let this desktop start \
+             \"setsound --background\" to have the first time just as fast"
+        }
+    };
+    section.add(&setting("Keep ready", words, &ready));
     let animations = [Animation::Scale, Animation::Fade, Animation::Slide, Animation::Off];
     let chosen = animations.iter().position(|animation| *animation == ui.animation).unwrap_or(0);
     let changing = Rc::clone(app);
@@ -147,7 +160,15 @@ fn look_section(app: &Rc<App>, page: &gtk::Box) {
     let size = choice(&names.iter().map(String::as_str).collect::<Vec<_>>(), chosen, move |index| {
         sizing.change(|settings| settings.ui.scale = options[index]);
     });
-    section.add(&setting("Size", "Automatic follows the monitor", &size));
+    section.add(&setting("Scale", "How large text and controls are. Automatic follows the monitor", &size));
+
+    let sizes = [Size::Small, Size::Medium, Size::Large];
+    let chosen = sizes.iter().position(|size| *size == ui.size).unwrap_or(0);
+    let resizing = Rc::clone(app);
+    let room = segments(&["Small", "Medium", "Large"], chosen, move |index| {
+        resizing.change(|settings| settings.ui.size = sizes[index]);
+    });
+    section.add(&setting("Window size", "How much of the monitor it takes", &room));
 
     let looks = [Appearance::Auto, Appearance::Dark, Appearance::Light];
     let chosen = looks.iter().position(|look| *look == ui.appearance).unwrap_or(0);

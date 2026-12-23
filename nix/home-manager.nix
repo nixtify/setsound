@@ -19,14 +19,6 @@ in
       defaultText = lib.literalMD "setsound, built with the system's packages";
       description = "The setsound package to install.";
     };
-    autostart = lib.mkOption {
-      type = lib.types.bool;
-      default = false;
-      description = ''
-        Whether setsound gets ready when you log in, so that the shortcut is instant from the first time on.
-        Otherwise the first press starts it.
-      '';
-    };
     settings = lib.mkOption {
       inherit (toml) type;
       default = { };
@@ -42,15 +34,6 @@ in
     home.packages = [ cfg.package ];
     xdg.configFile."setsound/config.toml" = lib.mkIf (cfg.settings != { }) {
       source = toml.generate "setsound.toml" cfg.settings;
-    };
-    systemd.user.services.setsound = lib.mkIf cfg.autostart {
-      Unit = {
-        Description = "Quick sound settings";
-        PartOf = [ config.wayland.systemd.target ];
-        After = [ config.wayland.systemd.target ];
-      };
-      Service.ExecStart = "${lib.getExe cfg.package} --background";
-      Install.WantedBy = [ config.wayland.systemd.target ];
     };
   };
 }

@@ -14,16 +14,19 @@ use super::{
     board::Board,
     settings,
     style::BODY,
-    widgets::{column, icon_button, label, line, paragraph, px, scrolled, set_narrow},
+    widgets::{column, icon_button, label, line, paragraph, px, pxf, scrolled, set_narrow},
 };
 use crate::{
     NAME,
-    config::{Animation, WindowMode},
+    config::{Animation, Size, WindowMode},
     theme::Theme,
+    util,
 };
 
-/// The size at 100%. It grows together with the text, so that the proportions are the same on every monitor.
-const SIZE: (f32, f32) = (1320.0, 740.0);
+/// The least size at 100%, so that a small monitor gives it a larger part.
+const SIZE: (f32, f32) = (880.0, 560.0);
+/// On very wide monitors the window stops at this many times its height.
+const WIDEST: f32 = 16.0 / 9.0;
 /// Free space around the panel on a monitor that is too small for it.
 const EDGE: i32 = 16;
 /// Below this width at 100%, everything stands in one column.
@@ -35,6 +38,8 @@ const LEAST: (f32, f32) = (380.0, 320.0);
 /// How long the movements of the style sheet take, for coming and for going. Going is faster, as it is in the way.
 pub const COMES: u64 = 140;
 pub const GOES: u64 = 100;
+/// How long the window has to be closed before the program tidies up. Somebody may only have a second look.
+const REST: Duration = Duration::from_secs(2);
 
 pub struct View {
     window: gtk::ApplicationWindow,
@@ -55,10 +60,10 @@ pub struct View {
     turn: Cell<u32>,
 }
 
-/// Interface size for a monitor. Large ones get larger text, but not proportionally so: they are
-/// usually farther away, and nobody wants a program that fills a 4K monitor.
+/// Interface size for a monitor. Large ones get slightly larger text, because they are usually farther away. Most of
+/// their room goes into the window and not into the text.
 fn automatic_scale(monitor_height: i32) -> f32 {
-    (monitor_height as f32 / 1080.0).powf(0.6).clamp(0.9, 2.0)
+    (monitor_height as f32 / 1080.0).powf(0.35).clamp(0.9, 1.6)
 }
 
 /// The closest scale at which text has whole pixels. In between, letters, lines and spaces would all be rounded
@@ -150,10 +155,22 @@ impl App {
             }
             self.go(Page::Sound);
             self.hush();
+            let app = Rc::clone(self);
+            glib::timeout_add_local_once(REST, move || app.rest(turn));
         } else if let Some(view) = self.view.take() {
             // Without a window the program ends.
             view.window.destroy();
         }
+    }
+
+    /// Gives back the memory that only an open window needs: pictures of the window in the graphics driver, and what
+    /// the program itself has freed. The window is ready again right after that.
+    fn rest(self: &Rc<Self>, turn: u32) {
+        let view = self.view.borrow();
+        let Some(view) = view.as_ref().filter(|view| view.turn.get() == turn) else { return };
+        WidgetExt::unrealize(&view.window);
+        WidgetExt::realize(&view.window);
+        util::give_back_memory();
     }
 
     /// Whether opening and closing are animated.
@@ -201,7 +218,7 @@ impl App {
         let is_overlay = ui.window == WindowMode::Overlay && gtk4_layer_shell::is_supported();
         let monitor = monitor_size(None);
         self.set_scale(wanted_scale(ui.scale, &self.theme.borrow(), monitor.1));
-        let size = window_size(monitor);
+        let size = window_size(ui.size, monitor);
 
         let window = gtk::ApplicationWindow::builder()
             .application(&self.gtk)
@@ -214,8 +231,11 @@ impl App {
             stack.set_transition_duration(120);
         }
         let [home, settings] = Page::ALL.map(|page| {
-            let content = column(16.0);
+            let content = column(24.0);
             content.add_css_class("page");
+            if page == Page::Settings {
+                content.add_css_class("settings");
+            }
             stack.add_named(&scrolled(&content), Some(page.title()));
             content
         });
@@ -333,7 +353,7 @@ impl App {
         }
         let mut inner = width;
         if view.is_overlay {
-            let size = window_size((width, height));
+            let size = window_size(self.settings.borrow().ui.size, (width, height));
             view.panel.set_size_request(size.0, size.1);
             inner = size.0;
         }
@@ -346,6 +366,15 @@ impl App {
         if super::WIDE.replace(wide) != wide {
             self.show_settings();
         }
+    }
+
+    /// Takes the size that the settings say.
+    pub(super) fn resize(self: &Rc<Self>) {
+        if let Some(view) = self.view.borrow().as_ref().filter(|view| !view.is_overlay) {
+            let size = window_size(self.settings.borrow().ui.size, monitor_size(Some(&view.window)));
+            view.window.set_default_size(size.0, size.1);
+        }
+        self.fit();
     }
 
     fn bar(self: &Rc<Self>, is_overlay: bool) -> (gtk::Box, gtk::Label, gtk::Button, gtk::Button) {
@@ -491,10 +520,17 @@ fn movement(animation: Animation) -> &'static str {
     }
 }
 
-/// The wanted size, but never over the edge of the monitor.
-fn window_size((width, height): (i32, i32)) -> (i32, i32) {
-    let fit = |wanted: f32, room: i32| px(wanted).min(room - 2 * EDGE).max(1);
-    (fit(SIZE.0, width), fit(SIZE.1, height))
+/// A part of the monitor, but never too small to work with and never over the edge.
+fn window_size(size: Size, (width, height): (i32, i32)) -> (i32, i32) {
+    let share = match size {
+        Size::Small => 0.55,
+        Size::Medium => 0.67,
+        Size::Large => 0.8,
+    };
+    let fit = |wanted: f32, room: i32| (wanted.round() as i32).min(room - 2 * EDGE).max(1);
+    let tall = (height as f32 * share).max(pxf(SIZE.1));
+    let wide = (width as f32 * share).min(tall * WIDEST).max(pxf(SIZE.0));
+    (fit(wide, width), fit(tall, height))
 }
 
 /// The size of the monitor that the window is on, or of the first one while nobody knows.
@@ -516,8 +552,8 @@ mod tests {
     #[test]
     fn larger_monitors_get_moderately_larger_text() {
         assert_eq!(automatic_scale(1080), 1.0);
-        assert!((1.15..1.25).contains(&automatic_scale(1440)));
-        assert!(automatic_scale(2160) < 1.6);
+        assert_eq!(whole_text(automatic_scale(1440)) * BODY, 15.0);
+        assert!(automatic_scale(2160) < 1.3);
     }
 
     #[test]
@@ -530,7 +566,9 @@ mod tests {
 
     #[test]
     fn window_stays_on_the_monitor() {
-        assert_eq!(window_size((2560, 1440)), (1320, 740));
-        assert_eq!(window_size((800, 500)), (768, 468));
+        assert_eq!(window_size(Size::Medium, (2560, 1440)), (1715, 965));
+        assert_eq!(window_size(Size::Medium, (5120, 1440)), (1715, 965));
+        assert_eq!(window_size(Size::Large, (800, 500)), (768, 468));
+        assert_eq!(window_size(Size::Small, (1080, 1920)), (880, 1056));
     }
 }

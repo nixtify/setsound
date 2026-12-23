@@ -28,3 +28,13 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
         })
         .with_context(|| format!("Cannot write {}", path.display()))
 }
+
+/// Hands freed memory back to the system. The C library otherwise keeps it for later, which is a lot after the window
+/// was open.
+pub fn give_back_memory() {
+    #[cfg(target_env = "gnu")]
+    // SAFETY: this may be called at any time and only touches memory that nobody uses.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}

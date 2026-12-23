@@ -5,7 +5,7 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use gtk::{Orientation, prelude::*};
+use gtk::{Orientation, glib, prelude::*};
 
 use super::{
     App,
@@ -32,6 +32,7 @@ struct List {
     kind: Kind,
     layout: Layout,
     section: gtk::Box,
+    content: gtk::Widget,
     empty: gtk::Label,
     rows: gtk::Box,
     channels: RefCell<Vec<Channel>>,
@@ -40,12 +41,25 @@ struct List {
     feet: gtk::SizeGroup,
 }
 
+/// Height of a list at 100% that is always there, however little room the window has.
+const LEAST_LIST: f32 = 96.0;
+
+/// Lets an ordinary mouse wheel scroll to the side.
+fn sideways(scroller: &gtk::ScrolledWindow) -> gtk::EventControllerScroll {
+    let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    let place = scroller.hadjustment();
+    wheel.connect_scroll(move |_, _, by| {
+        place.set_value(place.value() + by * f64::from(px(48.0)));
+        glib::Propagation::Stop
+    });
+    wheel
+}
+
 /// A title with a card below it.
 fn section(title: &str, content: &impl IsA<gtk::Widget>) -> gtk::Box {
-    let section = column(8.0);
+    let section = column(10.0);
     section.append(&label(title, &["section"]));
     content.add_css_class("card");
-    content.set_vexpand(true);
     section.append(content);
     section
 }
@@ -59,13 +73,13 @@ impl Board {
         let list = |kind, title, empty| List::new(kind, layout, title, empty, &heads, &feet);
         let playing = list(Kind::Playing, "Playing", "No app plays anything right now");
         let recording = list(Kind::Recording, "Recording", "");
-        let root = gtk::Box::new(Orientation::Horizontal, px(16.0));
+        let root = gtk::Box::new(Orientation::Horizontal, px(24.0));
         let sections = [section("Output", &output.root), section("Microphone", &input.root)];
         match layout {
             Layout::Columns => {
                 root.set_homogeneous(true);
                 for (device, apps) in sections.iter().zip([&playing, &recording]) {
-                    let side = column(16.0);
+                    let side = column(24.0);
                     side.set_valign(gtk::Align::Start);
                     side.append(device);
                     side.append(&apps.section);
@@ -73,6 +87,9 @@ impl Board {
                 }
             }
             Layout::Mixer => {
+                [output.root.upcast_ref(), input.root.upcast_ref(), &playing.content, &recording.content]
+                    .into_iter()
+                    .for_each(|content: &gtk::Widget| content.set_vexpand(true));
                 for (device, channel) in sections.iter().zip([&output, &input]) {
                     channel.root.add_css_class("main");
                     heads.add_widget(&channel.head);
@@ -129,27 +146,30 @@ impl List {
         rows.set_homogeneous(is_mixer);
         let empty = label(empty, &["dim", "empty"]);
         let content = column(0.0);
+        content.add_css_class("list");
         content.append(&empty);
+        // Only the list scrolls when there are many apps. The devices always stay in sight.
+        let scroller = gtk::ScrolledWindow::builder().child(&rows).build();
+        rows.bind_property("visible", &scroller, "visible").sync_create().build();
+        content.append(&scroller);
         if is_mixer {
             content.add_css_class("strips");
             empty.set_vexpand(true);
             empty.set_xalign(0.5);
-            let scroller = gtk::ScrolledWindow::builder()
-                .child(&rows)
-                .vscrollbar_policy(gtk::PolicyType::Never)
-                .propagate_natural_width(true)
-                .vexpand(true)
-                .build();
-            // Without this, the page could only get as narrow as all strips together.
-            rows.bind_property("visible", &scroller, "visible").sync_create().build();
-            content.append(&scroller);
+            scroller.set_vscrollbar_policy(gtk::PolicyType::Never);
+            scroller.set_propagate_natural_width(true);
+            scroller.set_vexpand(true);
+            scroller.add_controller(sideways(&scroller));
         } else {
-            content.append(&rows);
+            scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
+            scroller.set_propagate_natural_height(true);
+            scroller.set_min_content_height(px(LEAST_LIST));
         }
         Self {
             kind,
             layout,
             section: section(title, &content),
+            content: content.upcast(),
             empty,
             rows,
             channels: RefCell::default(),

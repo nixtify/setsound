@@ -221,6 +221,11 @@ impl Fader {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |_, _, by| {
+                // In a list that is longer than its room, the wheel scrolls. It would otherwise change volumes on
+                // its way.
+                if fader.is_in_long_list() {
+                    return glib::Propagation::Proceed;
+                }
                 fader.choose(fader.imp().value.get() - by * 0.02);
                 glib::Propagation::Stop
             }
@@ -255,6 +260,13 @@ impl Fader {
         ));
         self.add_controller(keys);
         self.connect_map(|fader| fader.settle());
+    }
+
+    fn is_in_long_list(&self) -> bool {
+        let list = self.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>();
+        list.is_some_and(|list| {
+            [list.vadjustment(), list.hadjustment()].iter().any(|side| side.upper() > side.page_size() + 1.0)
+        })
     }
 
     // Movement

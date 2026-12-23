@@ -1,5 +1,6 @@
 //! The window. `main.rs` starts it and wakes it up.
 
+mod autostart;
 mod config;
 mod groups;
 mod listener;

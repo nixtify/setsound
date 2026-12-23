@@ -59,16 +59,28 @@ pub enum Layout {
     Mixer,
 }
 
+/// How much of the monitor the window takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Size {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ui {
-    /// Waits in the background, so that the shortcut opens the window at once.
+    /// Starts with the desktop and waits, so that the shortcut opens the window at once.
     pub ready: bool,
     pub animation: Animation,
     pub window: WindowMode,
     pub appearance: Appearance,
     pub corners: Corners,
-    /// Interface size in percent; 0 follows the monitor.
+    /// The size of the window, which has nothing to do with the size of what is in it.
+    pub size: Size,
+    /// The size of text and controls in percent; 0 follows the monitor.
     pub scale: u32,
 }
 
@@ -80,6 +92,7 @@ impl Default for Ui {
             window: WindowMode::default(),
             appearance: Appearance::default(),
             corners: Corners::default(),
+            size: Size::default(),
             scale: 0,
         }
     }

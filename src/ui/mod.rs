@@ -27,6 +27,7 @@ use signal_hook::{
 
 use crate::{
     ID,
+    autostart::{self, Autostart},
     config::Settings,
     listener,
     server::{Event, Server},
@@ -35,6 +36,7 @@ use crate::{
     theme::{self, Color, Theme},
 };
 use names::Names;
+use widgets::background;
 
 /// How long the first window waits for the server. It usually answers sooner, and then nothing has to jump into place.
 const PATIENCE: Duration = Duration::from_millis(250);
@@ -140,6 +142,8 @@ pub struct App {
     reload_pending: Cell<bool>,
     /// The window should open as soon as there is something to show in it.
     is_opening: Cell<bool>,
+    /// Whether the program starts with the desktop, once that is known.
+    autostart: Cell<Option<Autostart>>,
 }
 
 /// With `background`, the window gets ready and waits for the shortcut.
@@ -208,6 +212,7 @@ impl App {
             apps_monitor: gio::AppInfoMonitor::get(),
             reload_pending: Cell::new(false),
             is_opening: Cell::new(false),
+            autostart: Cell::default(),
         });
         if let Some(settings) = gtk::Settings::default() {
             // A fixed base, so that desktop themes cannot fight with the style sheet.
@@ -224,6 +229,7 @@ impl App {
         app.quit_on_signals();
         app.wait_for_shortcut();
         app.stay_or_leave();
+        app.start_with_desktop();
         app.connect_server();
         app
     }
@@ -238,6 +244,22 @@ impl App {
     fn stay_or_leave(&self) {
         let ready = self.settings.borrow().ui.ready;
         self.hold.replace(ready.then(|| self.gtk.hold()));
+    }
+
+    /// The first press of the shortcut should be as fast as all others.
+    fn start_with_desktop(self: &Rc<Self>) {
+        let ready = self.settings.borrow().ui.ready;
+        let app = Rc::clone(self);
+        background(
+            move || autostart::set(ready),
+            move |result| {
+                match result {
+                    Ok(result) => app.autostart.set(ready.then_some(result)),
+                    Err(error) => app.tell(format!("{error:#}"), true),
+                }
+                app.show_settings();
+            },
+        );
     }
 
     /// Listens to the command behind the shortcut.
@@ -451,6 +473,7 @@ impl App {
         }
         if before.ui.ready != after.ui.ready {
             self.stay_or_leave();
+            self.start_with_desktop();
         }
         if before.ui.animation != after.ui.animation {
             self.change_movement(before.ui.animation, after.ui.animation);
@@ -461,6 +484,8 @@ impl App {
         }
         if before.ui.window != after.ui.window || before.ui.scale != after.ui.scale {
             self.rebuild();
+        } else if before.ui.size != after.ui.size {
+            self.resize();
         }
     }
 

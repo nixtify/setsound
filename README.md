@@ -2,21 +2,35 @@
 <h1 align="center">setsound</h1>
 <p align="center">Quick sound settings that pop up on a shortcut.</p>
 
-A floating panel for Wayland that sets the volume of your speakers, your microphone and every app, and the device each
-app uses. It works with PipeWire and PulseAudio, and takes its colors, corners and font from
+A floating panel for Wayland. It sets the volume of your speakers, your microphone and every app, and the device each app
+uses. It works with PipeWire and PulseAudio, and follows the colors, corners and font of
 [Noctalia](https://github.com/noctalia-dev/noctalia) if you use it.
 
 - **Real names and logos.** `cpal-pulseaudio-9938` is shown as the app it belongs to, and a Windows game under Proton
   gets the name and icon of the game.
-- **One row per app**, however many sounds it plays.
-- **Hide apps** you never want to see, such as the shell with its notification sounds.
+- **One row per app**, however many sounds it plays. Apps you never want to see can be hidden.
 - **Two layouts**: two columns, or a mixer with upright sliders.
 - **Up to 150%** if you allow it.
+- **Mute means mute.** Moving a slider never ends it, only the button does.
 
 ## Install
 
+With [Nix](https://nixos.org/download/):
+
 ```bash
 nix profile add github:nixtify/setsound
+```
+
+Update it later with:
+
+```bash
+nix profile upgrade setsound
+```
+
+To try it without installing:
+
+```bash
+nix run github:nixtify/setsound
 ```
 
 <details>
@@ -37,23 +51,53 @@ Import `inputs.setsound.nixosModules.default` or `inputs.setsound.homeModules.de
 programs.setsound.enable = true;
 ```
 
-With Home Manager, `programs.setsound.autostart = true;` gets it ready when you log in.
-
 </details>
+
+For other distributions, see [Build from source](#build-from-source).
 
 ## Shortcut
 
 Bind `setsound` to a key. It opens the panel, and closes it if it is open.
 
-| Compositor | Line |
-|---|---|
-| Hyprland | `bind = SUPER, S, exec, setsound` |
-| Mango | `bind=SUPER,s,spawn,setsound` |
-| Niri | `Mod+S { spawn "setsound"; }` |
-| Umbriel | `"Mod+S" = { action = "spawn setsound", repeat = false }` below `[keybinds]` |
+**Hyprland**, in `~/.config/hypr/hyprland.lua`:
 
-After the first press it waits in the background, so that it opens at once. Start `setsound --background` when you log
-in to have the first press just as fast, or switch off "Keep ready" in the settings if nothing should wait.
+```lua
+hl.bind("SUPER + S", hl.dsp.exec_cmd("setsound"))
+```
+
+Versions that still use `hyprland.conf` want `bind = SUPER, S, exec, setsound` there.
+
+**Mango**, in `~/.config/mango/config.conf`:
+
+```ini
+bind=SUPER,s,spawn,setsound
+```
+
+**Niri**, in the `binds` section of `~/.config/niri/config.kdl`:
+
+```kdl
+Mod+S { spawn "setsound"; }
+```
+
+**Umbriel**, below `[keybinds]` in `~/.config/umbriel/config.toml`:
+
+```toml
+"Mod+S" = { action = "spawn setsound", repeat = false }
+```
+
+## Always ready
+
+Start setsound once. From then on it starts with your desktop and waits, so that the shortcut opens it at once. It does
+this with a systemd service of your user, which "Keep ready" in the settings adds and removes.
+
+This needs a desktop that starts `graphical-session.target`. Umbriel and Niri do when they are started as a session. With
+others, such as Mango, add this command to what starts with your desktop. For Mango:
+
+```ini
+exec-once=setsound --background
+```
+
+Switch "Keep ready" off before you uninstall setsound, so that the service goes as well.
 
 ## Keys
 
@@ -63,15 +107,69 @@ in to have the first press just as fast, or switch off "Keep ready" in the setti
 | Arrows, mouse wheel | Change the volume |
 | `Page Up`, `Page Down` | Change it in larger steps |
 | `Home`, `End` | 0% and 100% |
-| `M` | Mute |
+| `M` | Mute or unmute |
 | `Ctrl` `,` | Settings |
 | `Esc` | Back, or close |
+
+In a list that is too long for the window, the mouse wheel scrolls instead.
 
 ## Settings
 
 The gear opens them. They are kept in `~/.config/setsound/config.toml`. To hide an app, point at it and click the
 crossed-out eye. The settings bring it back.
 
+## Build from source
+
+You need Rust 1.93 or newer, GTK 4.14 or newer, gtk4-layer-shell and libpulse.
+
+**Debian 13, Ubuntu 25.04 or newer.** Their Rust can be too old, so it comes from [rustup](https://rustup.rs):
+
+```bash
+sudo apt install build-essential curl git pkg-config libgtk-4-dev libgtk4-layer-shell-dev libpulse-dev
+```
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+**Arch Linux:**
+
+```bash
+sudo pacman -S --needed base-devel git rust gtk4 gtk4-layer-shell libpulse
+```
+
+Then, in a new terminal:
+
+```bash
+git clone https://github.com/nixtify/setsound && cd setsound
+```
+
+```bash
+cargo build --release --locked
+```
+
+```bash
+sudo install -Dm755 target/release/setsound -t /usr/local/bin
+```
+
+```bash
+sudo install -Dm755 target/release/setsound-panel -t /usr/local/libexec
+```
+
+```bash
+sudo install -Dm644 data/io.github.nixtify.setsound.svg -t /usr/local/share/icons/hicolor/scalable/apps
+```
+
+```bash
+sudo install -Dm644 data/io.github.nixtify.setsound.desktop -t /usr/local/share/applications
+```
+
+**Nix**, for working on it:
+
+```bash
+nix develop
+```
+
 ## License
 
-[MIT](LICENSE)
+[GPL-3.0-or-later](LICENSE)

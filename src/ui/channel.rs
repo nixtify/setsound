@@ -119,7 +119,7 @@ impl Channel {
             logo.append(&icon_sized(if kind.listens() { "microphone" } else { "speaker" }, 26.0));
         }
         let root = gtk::Box::builder().css_classes(["channel"]).build();
-        let (head, foot) = if is_upright { (column(6.0), column(0.0)) } else { (line(10.0), line(12.0)) };
+        let (head, foot) = if is_upright { (column(8.0), column(0.0)) } else { (line(12.0), line(16.0)) };
         let channel =
             Self { root, name: name.into(), head, foot, logo, has_logo: Cell::default(), picker, parts };
         if is_upright {
@@ -134,7 +134,7 @@ impl Channel {
     /// Slider on its side, for the columns.
     fn lie(&self, app: &Rc<App>) {
         self.root.set_orientation(gtk::Orientation::Vertical);
-        self.root.set_spacing(px(if self.name.is_empty() { 10.0 } else { 2.0 }));
+        self.root.set_spacing(px(if self.name.is_empty() { 14.0 } else { 6.0 }));
         if self.name.is_empty() {
             self.picker.list.set_hexpand(true);
             self.head.append(&self.picker.list);
@@ -283,7 +283,7 @@ impl Parts {
     }
 
     fn write(&self, volume: f64, is_muted: bool) {
-        let words = if is_muted { "Muted".into() } else { format!("{:.0}%", volume * 100.0) };
+        let words = format!("{:.0}%", volume * 100.0);
         if self.percent.text() != words {
             self.percent.set_label(&words);
         }
@@ -296,23 +296,15 @@ impl Parts {
         }
     }
 
+    /// Moving the slider never ends the silence. Only the button does that.
     fn set_volume(self: &Rc<Self>, app: &Rc<App>, volume: f64) {
-        let was_muted = together(&self.target.borrow().knobs).1;
+        let is_muted = together(&self.target.borrow().knobs).1;
         app.with_server(|server| {
             for knob in &self.target.borrow().knobs {
                 server.set_volume(knob, volume);
-                // Somebody who moves the slider wants to hear it.
-                if knob.muted {
-                    server.set_muted(knob, false);
-                }
             }
         });
-        if was_muted {
-            self.note_muted(false);
-        }
-        self.mute.show(volume, false);
-        self.fader.show(volume, false, app.settings.borrow().sound.loud);
-        self.write(volume, false);
+        self.show(app, volume, is_muted);
         if self.touched.replace(Some(Instant::now())).is_none() {
             self.listen_again_later(app);
         }

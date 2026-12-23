@@ -52,7 +52,7 @@ rustPlatform.buildRustPackage {
   meta = {
     inherit (manifest) description;
     homepage = manifest.repository;
-    license = lib.licenses.mit;
+    license = lib.licenses.gpl3Plus;
     mainProgram = "setsound";
     platforms = lib.platforms.linux;
   };

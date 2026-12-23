@@ -894,6 +894,7 @@ dependencies = [
  "gtk4",
  "gtk4-layer-shell",
  "ico",
+ "libc",
  "libpulse-binding",
  "libpulse-glib-binding",
  "pelite",

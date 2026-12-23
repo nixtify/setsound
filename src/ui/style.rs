@@ -46,7 +46,8 @@ window.tool.plain {{ background: {surface}; }}
 .plain .panel {{ border: none; border-radius: 0; }}
 .bar {{ background: {low}; border-bottom: 1px solid {outline}; padding: {space_s} {space_m}; }}
 .overlay .bar {{ border-radius: {r_panel_inner} {r_panel_inner} 0 0; }}
-.page {{ padding: {space_l}; }}
+.page {{ padding: {space_page}; }}
+.page.settings {{ padding-bottom: {space_m}; }}
 .status {{ background: {low}; border-top: 1px solid {outline}; padding: {space_m} {space_l}; }}
 
 .brand {{ font-size: {header}; padding: 0 {space_s}; font-weight: 700; }}
@@ -56,8 +57,10 @@ window.tool.plain {{ background: {surface}; }}
 .bad {{ color: {error}; }}
 
 .card {{ background: {container}; border: 1px solid {card_border}; border-radius: {r_xl}; padding: {card}; }}
+/* The rows keep their distance themselves, so that the bar for scrolling stands at the edge. */
+.card.list {{ padding: {space_xs} 0; }}
 separator {{ background: {outline}; min-height: 1px; }}
-.card separator {{ margin: {space_s} 0; }}
+.card separator {{ margin: {space_m} 0; }}
 
 button {{
   background: {container}; color: {on_surface}; border: 1px solid {outline}; border-radius: {r_md};
@@ -83,15 +86,14 @@ button.shy {{ opacity: 0; transition: opacity {speed}, background {speed}, color
 .channel:hover button.shy, button.shy:focus-visible {{ opacity: 1; }}
 
 .channel {{ min-width: 0; }}
-.rows > .channel {{ padding: {space_s} 0 {space_xs} 0; }}
+.rows {{ padding: 0 {card}; }}
+.rows > .channel {{ padding: {space_row} 0; }}
 .rows > .channel + .channel {{ border-top: 1px solid {outline}; }}
-.rows > .channel:first-child {{ padding-top: 0; }}
-.rows > .channel:last-child {{ padding-bottom: 0; }}
 .name {{ font-weight: 600; }}
 .percent {{ font-weight: 600; font-feature-settings: "tnum"; transition: color {speed}; }}
 .percent.off {{ color: {variant}; }}
 .percent.loud {{ color: {hot}; }}
-.empty {{ padding: {space_s} 0; }}
+.empty {{ padding: {card}; }}
 .logo {{ min-width: {logo}; min-height: {logo}; }}
 .logo > * {{ margin: 0 {space_xs}; }}
 .logo > .letter {{
@@ -100,12 +102,13 @@ button.shy {{ opacity: 0; transition: opacity {speed}, background {speed}, color
 }}
 
 /* The mixer. */
-.strips {{ padding: 0; }}
+.card.strips {{ padding: 0; }}
+.strips .rows {{ padding: 0; }}
 .strip {{ min-width: {strip}; padding: {card} {space_s}; }}
 .strip.main {{ min-width: {strip_main}; }}
 .strip .percent {{ font-size: {title}; }}
 .strip dropdown > button {{ font-size: {caption}; padding: 0 {space_s}; }}
-.strip dropdown arrow {{ min-width: {card}; min-height: {card}; }}
+.strip dropdown arrow {{ min-width: {arrow}; min-height: {arrow}; }}
 .rows > .strip, .rows > .strip:first-child, .rows > .strip:last-child {{ padding: {card} {space_s}; }}
 .rows > .strip + .strip {{ border-top: none; border-left: 1px solid {outline}; }}
 
@@ -149,7 +152,7 @@ dropdown.quiet > button, .card dropdown.quiet > button {{
   font-size: {caption}; font-weight: 400;
 }}
 dropdown.quiet > button:hover, .card dropdown.quiet > button:hover {{ background: {hover}; color: {on_hover}; }}
-dropdown.quiet arrow {{ min-width: {card}; min-height: {card}; }}
+dropdown.quiet arrow {{ min-width: {arrow}; min-height: {arrow}; }}
 dropdown arrow {{ color: inherit; min-width: {space_l}; min-height: {space_l}; }}
 popover > contents {{
   background: {container}; color: {on_surface}; border: 1px solid {outline}; border-radius: {r_lg};
@@ -167,12 +170,18 @@ scrollbar {{ background: transparent; border: none; }}
 scrollbar slider {{ background: {outline}; border: none; border-radius: {bar_radius}; min-width: {scroll}; min-height: {scroll}; margin: 2px; }}
 scrollbar slider:hover {{ background: {variant}; }}
 scrolledwindow undershoot, scrolledwindow overshoot {{ background: none; }}
+/* Fades where a list goes on. */
+.list undershoot.top {{ background: linear-gradient(to bottom, {container}, {container_clear} {space_xl}); }}
+.list undershoot.bottom {{ background: linear-gradient(to top, {container}, {container_clear} {space_xl}); }}
+.list undershoot.left {{ background: linear-gradient(to right, {container}, {container_clear} {space_xl}); }}
+.list undershoot.right {{ background: linear-gradient(to left, {container}, {container_clear} {space_xl}); }}
 "#,
         on_surface = p.on_surface,
         surface = p.surface,
         outline = p.outline,
         low = p.surface_low,
         container = p.surface_container,
+        container_clear = p.surface_container.alpha(0.0),
         highest = p.surface_highest,
         variant = p.on_surface_variant,
         primary = p.primary,
@@ -194,13 +203,16 @@ scrolledwindow undershoot, scrolledwindow overshoot {{ background: none; }}
         space_m = px(12.0),
         space_l = px(20.0),
         space_xl = px(24.0),
-        card = px(14.0),
+        card = px(20.0),
+        space_page = px(28.0),
+        space_row = px(16.0),
+        arrow = px(14.0),
         control = px(34.0),
         control_l = px(42.0),
         row = px(26.0),
         logo = px(34.0),
-        strip = px(100.0),
-        strip_main = px(126.0),
+        strip = px(112.0),
+        strip_main = px(136.0),
         r_mute = pill(17.0),
         r_mute_main = pill(21.0),
         r_md = radius(6.0),

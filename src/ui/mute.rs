@@ -25,7 +25,7 @@ pub struct Mute {
 
 impl Mute {
     pub fn new(name: &str, listens: bool, is_main: bool, pressed: impl Fn() + 'static) -> Self {
-        let size = px(if is_main { 24.0 } else { 20.0 });
+        let size = px(if is_main { 26.0 } else { 23.0 });
         let area = gtk::DrawingArea::builder()
             .content_width(size)
             .content_height(size)
@@ -118,31 +118,7 @@ impl Picture {
         context.set_line_cap(cairo::LineCap::Round);
         context.set_line_join(cairo::LineJoin::Round);
         context.set_line_width(1.8);
-        // The line cuts through the drawing, which only works on a layer of its own.
-        context.push_group();
-        if self.listens {
-            self.draw_microphone(context, ink)
-        } else {
-            self.draw_speaker(context, ink)
-        }
-        let line = self.line.at().clamp(0.0, 1.1);
-        if line > 0.02 {
-            let stroke = || {
-                context.move_to(4.5, 4.5);
-                context.line_to(4.5 + 15.0 * line, 4.5 + 15.0 * line);
-                let _ = context.stroke();
-            };
-            context.set_operator(cairo::Operator::Clear);
-            context.set_line_width(5.0);
-            stroke();
-            context.set_operator(cairo::Operator::Over);
-            context.set_line_width(1.8);
-            ink(1.0);
-            stroke();
-        }
-        if context.pop_group_to_source().is_ok() {
-            let _ = context.paint();
-        }
+        if self.listens { self.draw_microphone(context, ink) } else { self.draw_speaker(context, ink) }
     }
 
     fn draw_speaker(&self, context: &cairo::Context, ink: &dyn Fn(f64)) {
@@ -156,26 +132,40 @@ impl Picture {
         context.close_path();
         let _ = context.fill_preserve();
         let _ = context.stroke();
-        // One wave after the other appears. They leave with the line, and stay faintly visible when it is just quiet.
+        // One wave after the other appears. The faint ones say that it could be louder.
         let volume = self.shown_volume.at();
-        let faint = 0.22 * (1.0 - self.line.at().clamp(0.0, 1.0));
+        let off = self.line.at();
+        let on = 1.0 - off.clamp(0.0, 1.0);
         for (index, radius) in [3.6, 7.0].into_iter().enumerate() {
             let from = 0.01 + 0.5 * index as f64;
-            ink(((volume - from) / 0.12).clamp(faint, 1.0));
-            context.arc(12.6, 12.0, radius, -PI / 3.6, PI / 3.6);
+            ink(((volume - from) / 0.12).clamp(0.22, 1.0) * on);
+            context.arc(12.6, 12.0, radius * on, -PI / 3.6, PI / 3.6);
             let _ = context.stroke();
+        }
+        // Without sound, a cross grows where the waves were.
+        if off > 0.02 {
+            let arm = 2.6 * off;
+            ink(off.min(1.0));
+            for side in [-1.0, 1.0] {
+                context.move_to(17.6 - arm, 12.0 - arm * side);
+                context.line_to(17.6 + arm, 12.0 + arm * side);
+                let _ = context.stroke();
+            }
         }
     }
 
-    /// The capsule fills up with the volume.
+    /// The capsule fills up with the volume. Without sound it is full, and a line goes through it.
     fn draw_microphone(&self, context: &cairo::Context, ink: &dyn Fn(f64)) {
+        let off = self.line.at().clamp(0.0, 1.0);
         let capsule = || {
             context.new_sub_path();
             context.arc(12.0, 6.4, 3.1, PI, 0.0);
             context.arc(12.0, 11.4, 3.1, 0.0, PI);
             context.close_path();
         };
-        let full = self.shown_volume.at().clamp(0.0, 1.0) * (1.0 - self.line.at().clamp(0.0, 1.0));
+        // The gap beside the line is only possible on a layer of its own.
+        context.push_group();
+        let full = self.shown_volume.at().clamp(0.0, 1.0).max(off);
         if context.save().is_ok() {
             capsule();
             context.clip();
@@ -191,5 +181,22 @@ impl Picture {
         context.move_to(12.0, 17.8);
         context.line_to(12.0, 20.6);
         let _ = context.stroke();
+        if off > 0.02 {
+            let line = |aside: f64| {
+                context.move_to(4.4 + aside, 4.4 - aside);
+                context.line_to(4.4 + 15.2 * off + aside, 4.4 + 15.2 * off - aside);
+                let _ = context.stroke();
+            };
+            // Only on one side, or too little of the small drawing would be left.
+            context.set_operator(cairo::Operator::Clear);
+            context.set_line_width(2.4);
+            line(1.45);
+            context.set_operator(cairo::Operator::Over);
+            context.set_line_width(1.8);
+            line(0.0);
+        }
+        if context.pop_group_to_source().is_ok() {
+            let _ = context.paint();
+        }
     }
 }

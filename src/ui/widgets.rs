@@ -111,9 +111,9 @@ pub fn card(spacing: f32) -> gtk::Box {
 
 /// A setting: what it is on the left, the control on the right. Without enough room the control goes below.
 pub fn setting(title: &str, description: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
-    let row = line(16.0);
+    let row = line(20.0);
     row.add_css_class("setting");
-    let words = column(2.0);
+    let words = column(3.0);
     words.set_hexpand(true);
     words.set_valign(Align::Center);
     words.append(&paragraph(title, &[]));
@@ -136,7 +136,7 @@ pub fn set_narrow(widget: &gtk::Widget, narrow: bool) {
         && !control.is::<gtk::Switch>()
     {
         row.set_orientation(if narrow { Orientation::Vertical } else { Orientation::Horizontal });
-        row.set_spacing(px(if narrow { 8.0 } else { 16.0 }));
+        row.set_spacing(px(if narrow { 8.0 } else { 20.0 }));
         control.set_halign(if narrow { Align::Start } else { Align::Fill });
         return;
     }
@@ -152,7 +152,7 @@ pub struct Section(gtk::Box);
 
 impl Section {
     pub fn new(page: &gtk::Box, title: &str) -> Self {
-        let section = column(8.0);
+        let section = column(10.0);
         section.append(&label(title, &["section"]));
         let card = card(0.0);
         section.append(&card);
