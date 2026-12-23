@@ -12,13 +12,14 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use super::{
     App, Page,
     board::Board,
+    player::{self, Deck},
     settings,
     style::BODY,
     widgets::{column, icon_button, label, line, paragraph, px, pxf, scrolled, set_narrow},
 };
 use crate::{
     NAME,
-    config::{Animation, Size, WindowMode},
+    config::{Animation, Center, Place, Size, WindowMode},
     theme::Theme,
     util,
 };
@@ -29,6 +30,12 @@ const SIZE: (f32, f32) = (880.0, 560.0);
 const WIDEST: f32 = 16.0 / 9.0;
 /// Free space around the panel on a monitor that is too small for it.
 const EDGE: i32 = 16;
+/// Between the panels and the edge of the monitor, if there are two of them.
+const BORDER: f32 = 32.0;
+/// Between the two panels.
+const GAP: f32 = 18.0;
+/// The sound needs at least this width at 100% beside a player, first as a panel and then in an ordinary window.
+const BESIDE: (f32, f32) = (760.0, 700.0);
 /// Below this width at 100%, everything stands in one column.
 const NARROW: f32 = 640.0;
 /// From this width at 100% on, the settings stand in two columns.
@@ -50,6 +57,9 @@ pub struct View {
     home: gtk::Box,
     settings: gtk::Box,
     pub board: RefCell<Board>,
+    pub deck: Deck,
+    /// Holds both panels in an ordinary window.
+    pair: gtk::Box,
     title: gtk::Label,
     back: gtk::Button,
     gear: gtk::Button,
@@ -95,10 +105,16 @@ impl App {
 
     pub(super) fn open(self: &Rc<Self>) {
         self.get_ready();
+        let was_open = self.view.borrow().as_ref().is_some_and(|view| view.is_open.replace(true));
+        if !was_open && let Some(media) = &*self.media.borrow() {
+            media.refresh();
+        }
+        self.want_covers();
         self.show_sound();
+        self.show_player();
         let view = self.view.borrow();
         let Some(view) = &*view else { return };
-        if view.is_open.replace(true) {
+        if was_open {
             view.window.present();
             return;
         }
@@ -152,6 +168,7 @@ impl App {
         if self.is_resident() {
             if let Some(view) = &*self.view.borrow() {
                 view.window.set_visible(false);
+                view.deck.forget_order();
             }
             self.go(Page::Sound);
             self.hush();
@@ -176,6 +193,12 @@ impl App {
     /// Whether opening and closing are animated.
     pub(super) fn moves(&self) -> bool {
         self.theme.borrow().animations && self.settings.borrow().ui.animation != Animation::Off
+    }
+
+    /// The monitor where the window was last. A new one starts out with that size, and learns the real one when it
+    /// opens.
+    fn likely_monitor(&self) -> (i32, i32) {
+        self.monitor.get().unwrap_or_else(|| monitor_size(None))
     }
 
     /// Makes the window without showing it.
@@ -216,7 +239,7 @@ impl App {
     fn build(self: &Rc<Self>) {
         let ui = self.settings.borrow().ui.clone();
         let is_overlay = ui.window == WindowMode::Overlay && gtk4_layer_shell::is_supported();
-        let monitor = monitor_size(None);
+        let monitor = self.likely_monitor();
         self.set_scale(wanted_scale(ui.scale, &self.theme.borrow(), monitor.1));
         let size = window_size(ui.size, monitor);
 
@@ -242,6 +265,8 @@ impl App {
         let board = Board::new(self);
         home.append(&board.root);
 
+        let deck = Deck::new(self);
+
         let (bar, title, back, gear) = self.bar(is_overlay);
         let (status, status_text) = self.status();
         let frame = column(0.0);
@@ -259,6 +284,7 @@ impl App {
             .build();
 
         let overlay = gtk::Overlay::new();
+        let pair = line(0.0);
         if is_overlay {
             window.init_layer_shell();
             window.set_namespace(Some(NAME));
@@ -280,12 +306,24 @@ impl App {
             panel.set_halign(Align::Center);
             panel.set_valign(Align::Center);
             overlay.add_overlay(&panel);
+            deck.root.set_halign(Align::Center);
+            deck.root.set_valign(Align::Center);
+            overlay.add_overlay(&deck.root);
         } else {
-            panel.set_size_request(px(LEAST.0), px(LEAST.1));
+            panel.set_hexpand(true);
+            pair.append(&panel);
+            pair.append(&deck.root);
+            // Once more, or the window could not become too narrow for the player.
+            let hull = gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::External)
+                .vscrollbar_policy(gtk::PolicyType::External)
+                .child(&pair)
+                .build();
+            hull.set_size_request(px(LEAST.0), px(LEAST.1));
             window.set_default_size(size.0, size.1);
             // Keeps rounded corners and resize borders without a bar at the top.
             window.set_titlebar(Some(&gtk::Box::builder().visible(false).build()));
-            overlay.set_child(Some(&panel));
+            overlay.set_child(Some(&hull));
         }
         window.set_child(Some(&overlay));
 
@@ -298,6 +336,11 @@ impl App {
             }
         ));
         window.add_controller(self.shortcuts());
+        window.connect_scale_factor_notify(glib::clone!(
+            #[strong(rename_to = app)]
+            self,
+            move |_| app.want_covers()
+        ));
         window.connect_realize(glib::clone!(
             #[strong(rename_to = app)]
             self,
@@ -320,6 +363,8 @@ impl App {
             home,
             settings,
             board: RefCell::new(board),
+            deck,
+            pair,
             title,
             back,
             gear,
@@ -343,20 +388,16 @@ impl App {
         if width == 0 || height == 0 {
             return;
         }
-        let monitor = if view.is_overlay { height } else { monitor_size(Some(&view.window)).1 };
-        let wanted = wanted_scale(self.settings.borrow().ui.scale, &self.theme.borrow(), monitor);
+        let monitor = if view.is_overlay { (width, height) } else { monitor_size(Some(&view.window)) };
+        self.monitor.set(Some(monitor));
+        let wanted = wanted_scale(self.settings.borrow().ui.scale, &self.theme.borrow(), monitor.1);
         if (wanted - super::scale()).abs() > 0.02 {
             // Another monitor than expected. Spacing and icons are fixed when widgets are made.
             self.set_scale(wanted);
             self.rebuild();
             return;
         }
-        let mut inner = width;
-        if view.is_overlay {
-            let size = window_size(self.settings.borrow().ui.size, (width, height));
-            view.panel.set_size_request(size.0, size.1);
-            inner = size.0;
-        }
+        let inner = self.place(view, (width, height));
         let narrow = (inner as f32) < NARROW * wanted;
         if super::NARROW.replace(narrow) != narrow {
             set_narrow(view.stack.upcast_ref(), narrow);
@@ -366,6 +407,64 @@ impl App {
         if super::WIDE.replace(wide) != wide {
             self.show_settings();
         }
+    }
+
+    /// Puts the sound and the player where they belong. Says how wide the sound is.
+    fn place(&self, view: &View, (width, height): (i32, i32)) -> i32 {
+        let settings = self.settings.borrow();
+        let is_left = settings.player.place == Place::Left;
+        let is_wanted = settings.player.place != Place::Off && !view.deck.is_empty();
+        let (deck, player) = (&view.deck.root, px(player::WIDTH));
+        if !view.is_overlay {
+            let is_beside = is_wanted && width - player >= px(BESIDE.1);
+            deck.set_visible(is_beside);
+            deck.set_size_request(player, -1);
+            if is_left {
+                view.pair.reorder_child_after(deck, gtk::Widget::NONE);
+                deck.add_css_class("left");
+            } else {
+                view.pair.reorder_child_after(deck, Some(&view.panel));
+                deck.remove_css_class("left");
+            }
+            return if is_beside { width - player } else { width };
+        }
+        let wanted = window_size(settings.ui.size, (width, height));
+        let gap = px(GAP);
+        // More free space than the least, because nothing is worse than two panels that touch the edge.
+        let room = width - 2 * px(BORDER);
+        let is_centered = settings.player.center == Center::Sound;
+        let beside =
+            is_wanted.then(|| beside(room, wanted.0, player + gap, px(BESIDE.0), is_centered)).flatten();
+        let (inner, is_centered) = beside.unwrap_or((wanted.0, true));
+        view.panel.set_size_request(inner, wanted.1);
+        deck.set_size_request(player, wanted.1);
+        deck.set_visible(beside.is_some());
+        // Both stand in the middle, and free space on one side pushes them to the other.
+        let aside = if is_centered { 0 } else { player + gap };
+        let away = if is_centered { inner + 2 * gap + player } else { inner + gap };
+        for (panel, start, end) in
+            [(view.panel.upcast_ref::<gtk::Widget>(), aside, 0), (deck.upcast_ref(), 0, away)]
+        {
+            let (start, end) = if is_left { (start, end) } else { (end, start) };
+            panel.set_margin_start(start);
+            panel.set_margin_end(end);
+        }
+        inner
+    }
+
+    /// Makes room for the player or takes it back.
+    pub(super) fn arrange(self: &Rc<Self>) {
+        {
+            let view = self.view.borrow();
+            let Some(view) = &*view else { return };
+            if view.window.width() == 0 {
+                // The first time it opens. This is what it will most likely get.
+                let size = if view.is_overlay { self.likely_monitor() } else { view.window.default_size() };
+                self.place(view, size);
+                return;
+            }
+        }
+        self.fit();
     }
 
     /// Takes the size that the settings say.
@@ -440,6 +539,7 @@ impl App {
                 gdk::Key::w if control => app.close(),
                 gdk::Key::q if control => app.quit(),
                 gdk::Key::comma if control => app.go(Page::Settings),
+                gdk::Key::space if !control => app.toggle_player(),
                 _ => return glib::Propagation::Proceed,
             }
             glib::Propagation::Stop
@@ -495,6 +595,11 @@ impl App {
 }
 
 impl View {
+    /// Pixels of the monitor for one of the interface.
+    pub fn scale_factor(&self) -> i32 {
+        self.window.scale_factor()
+    }
+
     /// How far the visible page is scrolled.
     fn position(&self) -> gtk::Adjustment {
         let page = self.stack.visible_child().and_downcast::<gtk::ScrolledWindow>();
@@ -533,6 +638,18 @@ fn window_size(size: Size, (width, height): (i32, i32)) -> (i32, i32) {
     (fit(wide, width), fit(tall, height))
 }
 
+/// How wide the sound can be beside a player, and whether it still stands in the middle. Without enough room for that,
+/// both of them share the middle, and without room for both there is nothing.
+fn beside(room: i32, wanted: i32, player: i32, least: i32, is_centered: bool) -> Option<(i32, bool)> {
+    let least = least.min(wanted);
+    let centered = wanted.min(room - 2 * player);
+    if is_centered && centered >= least {
+        return Some((centered, true));
+    }
+    let shared = wanted.min(room - player);
+    (shared >= least).then_some((shared, false))
+}
+
 /// The size of the monitor that the window is on, or of the first one while nobody knows.
 fn monitor_size(window: Option<&gtk::ApplicationWindow>) -> (i32, i32) {
     let display = gdk::Display::default();
@@ -548,6 +665,16 @@ fn monitor_size(window: Option<&gtk::ApplicationWindow>) -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_player_gets_room_where_there_is_some() {
+        // 2560, 1920, 1366 and 1024 pixels wide.
+        assert_eq!(beside(2528, 1715, 398, 760, true), Some((1715, true)));
+        assert_eq!(beside(1888, 1286, 398, 760, true), Some((1092, true)));
+        assert_eq!(beside(1888, 1286, 398, 760, false), Some((1286, false)));
+        assert_eq!(beside(1334, 915, 398, 760, true), Some((915, false)));
+        assert_eq!(beside(992, 880, 398, 760, false), None);
+    }
 
     #[test]
     fn larger_monitors_get_moderately_larger_text() {

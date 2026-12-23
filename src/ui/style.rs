@@ -1,6 +1,9 @@
 //! The style sheet, written from the theme so that shape and size follow it as well.
 
-use super::window::{COMES, GOES};
+use super::{
+    player::THUMB,
+    window::{COMES, GOES},
+};
 use crate::theme::Theme;
 
 /// Size of ordinary text at 100%. The interface only takes sizes at which this is a whole number of pixels.
@@ -22,11 +25,6 @@ pub fn sheet(theme: &Theme, scale: f32) -> String {
 
     format!(
         r#"
-/* Dialogs that GTK brings along. */
-window {{ background: {surface}; color: {on_surface}; }}
-headerbar {{ background: {low}; color: {on_surface}; }}
-.view, columnview, listview {{ background: {surface}; color: {on_surface}; }}
-
 window.tool {{ background: transparent; color: {on_surface}; font-size: {body}; {font} }}
 window.tool.plain {{ background: {surface}; }}
 .tool label, .tool image {{ -gtk-icon-shadow: none; text-shadow: none; }}
@@ -100,6 +98,35 @@ button.shy {{ opacity: 0; transition: opacity {speed}, background {speed}, color
   background: {highest}; color: {on_surface}; border-radius: {r_md}; min-width: {row}; min-height: {row};
   font-size: {caption}; font-weight: 700;
 }}
+
+/* The player. The light of the cover shines through from behind. */
+.plain .panel.player {{ border-left: 1px solid {outline}; }}
+.plain .panel.player.left {{ border-left: none; border-right: 1px solid {outline}; }}
+.player .glow {{ opacity: 0.5; }}
+.player .content {{ background: linear-gradient(to bottom, {surface_thin}, {surface} 85%); }}
+.player .bar {{ background: transparent; border-color: transparent; }}
+.player .page {{ padding: {space_s} {space_page} {space_page} {space_page}; }}
+.player .title {{ font-size: {header}; font-weight: 700; }}
+.digits {{ font-feature-settings: "tnum"; }}
+.player .page > box > button.icon {{ min-width: {control_l}; min-height: {control_l}; border-radius: {r_mute_main}; }}
+.player button.minor {{ color: {variant}; }}
+button.play {{
+  background: {primary}; color: {on_primary}; border-color: transparent; padding: 0; min-width: {play}; min-height: {play};
+  border-radius: {r_play}; transition: background {speed}, color {speed}, transform {speed}, border-radius {playful};
+}}
+/* The circle becomes a soft square while something plays. */
+button.play.on {{ border-radius: {r_play_on}; }}
+button.play:hover {{ background: {hover}; color: {on_hover}; }}
+button.play:active {{ transform: scale(0.94); }}
+.volume {{ min-height: {control}; }}
+.waiting {{ padding: {space_xs}; background: {card_thin}; }}
+.waiting button.open, .waiting button.open:hover {{ background: transparent; color: {on_surface}; padding: 0 {space_xs}; min-height: {thumb_size}; }}
+.waiting:hover {{ border-color: {hover}; }}
+.waiting button.icon {{ border-radius: {r_mute}; }}
+.thumb {{ min-width: {cover}; min-height: {cover}; border-radius: {r_md}; background: {highest}; }}
+
+.cards undershoot.bottom {{ background: linear-gradient(to top, {surface}, {surface_clear} {space_xl}); }}
+.cards undershoot.top {{ background: linear-gradient(to bottom, {surface}, {surface_clear} {space_xl}); }}
 
 /* The mixer. */
 .card.strips {{ padding: 0; }}
@@ -180,6 +207,9 @@ scrolledwindow undershoot, scrolledwindow overshoot {{ background: none; }}
         surface = p.surface,
         outline = p.outline,
         low = p.surface_low,
+        surface_clear = p.surface.alpha(0.0),
+        surface_thin = p.surface.alpha(0.45),
+        card_thin = p.surface_container.alpha(0.7),
         container = p.surface_container,
         container_clear = p.surface_container.alpha(0.0),
         highest = p.surface_highest,
@@ -211,6 +241,11 @@ scrolledwindow undershoot, scrolledwindow overshoot {{ background: none; }}
         control_l = px(42.0),
         row = px(26.0),
         logo = px(34.0),
+        play = px(58.0),
+        cover = px(THUMB),
+        thumb_size = px(50.0),
+        r_play = pill(29.0),
+        r_play_on = pill(16.0),
         strip = px(112.0),
         strip_main = px(136.0),
         r_mute = pill(17.0),

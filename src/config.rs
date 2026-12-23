@@ -108,11 +108,60 @@ pub struct Sound {
     pub hidden: Vec<String>,
 }
 
+/// Where the player stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Place {
+    Off,
+    #[default]
+    Left,
+    Right,
+}
+
+/// What is in the middle of the monitor while there is a player.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Center {
+    Sound,
+    /// The sound and the player together.
+    #[default]
+    Both,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Cover {
+    #[default]
+    Record,
+    Disc,
+    Rounded,
+    Square,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Progress {
+    #[default]
+    Wave,
+    Bar,
+    Dots,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Player {
+    pub place: Place,
+    pub center: Center,
+    pub cover: Cover,
+    pub progress: Progress,
+}
+
 /// Missing settings take their default, so old files keep working.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub sound: Sound,
+    pub player: Player,
     pub ui: Ui,
 }
 

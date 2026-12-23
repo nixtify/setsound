@@ -7,24 +7,31 @@ use gtk::prelude::*;
 use super::{
     App,
     channel::fill_logo,
-    widgets::{Section, choice, clear, column, label, line, paragraph, px, segments, setting, toggle},
+    widgets::{Section, choice, column, label, line, paragraph, px, refill, segments, setting, toggle},
 };
 use crate::{
     NAME,
     autostart::Autostart,
-    config::{Animation, Appearance, Corners, Layout, Settings, Size, WindowMode},
+    config::{
+        self, Animation, Appearance, Center, Corners, Cover, Layout, Place, Progress, Settings, Size,
+        WindowMode,
+    },
     paths,
     theme::{self, Source},
 };
 
 pub fn fill(app: &Rc<App>, content: &gtk::Box) {
-    clear(content);
+    refill(content, || build(app, content));
+}
+
+fn build(app: &Rc<App>, content: &gtk::Box) {
     let is_wide = super::wide();
     let orientation = if is_wide { gtk::Orientation::Horizontal } else { gtk::Orientation::Vertical };
     let sides = gtk::Box::new(orientation, px(24.0));
     sides.set_homogeneous(is_wide);
     let [left, right] = [(); 2].map(|()| column(24.0));
     sound_section(app, &left);
+    player_section(app, &left);
     apps_section(app, &left);
     opening_section(app, &right);
     look_section(app, &right);
@@ -124,6 +131,45 @@ fn opening_section(app: &Rc<App>, page: &gtk::Box) {
         "Animations are switched off in Noctalia"
     };
     section.add(&setting("Animation", words, &animation));
+}
+
+fn player_section(app: &Rc<App>, page: &gtk::Box) {
+    let section = Section::new(page, "Player");
+    let player = app.settings.borrow().player.clone();
+    let is_on = player.place != Place::Off;
+    let choose = |names: &[&str], chosen: usize, set: fn(&mut config::Player, usize)| {
+        let changing = Rc::clone(app);
+        segments(names, chosen, move |index| {
+            changing.change(|settings| set(&mut settings.player, index));
+            let app = Rc::clone(&changing);
+            // The other choices depend on this one. The button that was pressed goes with the old ones.
+            gtk::glib::idle_add_local_once(move || app.show_settings());
+        })
+    };
+
+    const PLACES: [Place; 3] = [Place::Off, Place::Left, Place::Right];
+    let chosen = PLACES.iter().position(|place| *place == player.place).unwrap_or(0);
+    let place = choose(&["Off", "Left", "Right"], chosen, |player, index| player.place = PLACES[index]);
+    section.add(&setting("Position", "Shows what is playing in a panel beside the sound", &place));
+    if !is_on {
+        return;
+    }
+    const CENTERS: [Center; 2] = [Center::Sound, Center::Both];
+    let chosen = CENTERS.iter().position(|center| *center == player.center).unwrap_or(0);
+    let center = choose(&["Sound", "Both"], chosen, |player, index| player.center = CENTERS[index]);
+    section.add(&setting("Center", "What stands in the middle of the monitor", &center));
+
+    const COVERS: [Cover; 4] = [Cover::Record, Cover::Disc, Cover::Rounded, Cover::Square];
+    let chosen = COVERS.iter().position(|cover| *cover == player.cover).unwrap_or(0);
+    let cover = choose(&["Record", "Disc", "Rounded", "Square"], chosen, |player, index| {
+        player.cover = COVERS[index]
+    });
+    section.add(&setting("Cover", "What the picture of a song looks like", &cover));
+
+    const BARS: [Progress; 3] = [Progress::Wave, Progress::Bar, Progress::Dots];
+    let chosen = BARS.iter().position(|bar| *bar == player.progress).unwrap_or(0);
+    let progress = choose(&["Wave", "Bar", "Dots"], chosen, |player, index| player.progress = BARS[index]);
+    section.add(&setting("Progress", "How far a song is", &progress));
 }
 
 /// The usual choices, plus whatever the settings file says.

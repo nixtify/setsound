@@ -3,7 +3,7 @@
 use gtk::{Align, Orientation, glib, gsk, pango, prelude::*};
 
 /// Line drawings on a 24 by 24 grid. They take the color of the text around them.
-fn icon_path(name: &str) -> &'static str {
+pub fn icon_path(name: &str) -> &'static str {
     match name {
         "settings" => {
             "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0 -6 M10.4 3.5h3.2l0.5 2.4l1.9 1.1l2.3 -0.8l1.6 2.8l-1.8 1.6v2.8l1.8 1.6 \
@@ -20,6 +20,16 @@ fn icon_path(name: &str) -> &'static str {
         "microphone" => {
             "M12 3.5a3 3 0 0 0 -3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0 -3 -3z M5.5 11a6.5 6.5 0 0 0 13 0 M12 17.5v3"
         }
+        "play" => "M8.5 6v12l10 -6z",
+        "pause" => "M8 6.5h1.6v11h-1.6z M14.4 6.5h1.6v11h-1.6z",
+        "previous" => "M18 6.5v11l-8.5 -5.5z M6 6.5v11",
+        "next" => "M6 6.5v11l8.5 -5.5z M18 6.5v11",
+        "rewind" => "M11 7.5v9l-6.5 -4.5z M19 7.5v9l-6.5 -4.5z",
+        "forward" => "M13 7.5v9l6.5 -4.5z M5 7.5v9l6.5 -4.5z",
+        "music" => {
+            "M9.5 17.5v-11l9 -2v11 M9.5 17.5a2.5 2.5 0 1 1 -5 0a2.5 2.5 0 1 1 5 0 \
+             M18.5 15.5a2.5 2.5 0 1 1 -5 0a2.5 2.5 0 1 1 5 0"
+        }
         _ => "M12 11v5 M12 8h0.1",
     }
 }
@@ -31,6 +41,8 @@ pub fn icon(name: &str) -> gtk::DrawingArea {
 pub fn icon_sized(name: &str, size: f32) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder().valign(Align::Center).halign(Align::Center).build();
     let path = gsk::Path::parse(icon_path(name)).expect("icon paths are valid");
+    // The signs on the buttons of players are the only ones that are not made of lines.
+    let is_solid = ["play", "pause", "previous", "next", "rewind", "forward"].contains(&name);
     area.set_content_width(px(size));
     area.set_content_height(px(size));
     area.set_draw_func(move |area, context, width, height| {
@@ -48,6 +60,9 @@ pub fn icon_sized(name: &str, size: f32) -> gtk::DrawingArea {
         context.set_line_cap(gtk::cairo::LineCap::Round);
         context.set_line_join(gtk::cairo::LineJoin::Round);
         path.to_cairo(context);
+        if is_solid {
+            let _ = context.fill_preserve();
+        }
         let _ = context.stroke();
     });
     area
@@ -97,6 +112,8 @@ pub fn icon_button(symbol: &str, tooltip: &str, action: impl Fn() + 'static) -> 
         .tooltip_text(tooltip)
         .css_classes(["ghost", "icon"])
         .valign(Align::Center)
+        // After a click, the space bar still belongs to the player.
+        .focus_on_click(false)
         .build();
     button.update_property(&[gtk::accessible::Property::Label(tooltip)]);
     button.connect_clicked(move |_| action());
@@ -226,14 +243,44 @@ pub fn clear(container: &gtk::Box) {
     }
 }
 
-/// Runs blocking work on another thread and continues here with its result.
+/// Fills a container anew without taking the keyboard away from what was in it.
+pub fn refill(container: &gtk::Box, fill: impl FnOnce()) {
+    let mut path = Vec::new();
+    let mut focus = container.root().and_then(|root| root.focus());
+    while let Some(widget) = focus.take().filter(|widget| widget != container) {
+        let Some(parent) = widget.parent() else {
+            path.clear();
+            break;
+        };
+        if widget.is::<gtk::Popover>() {
+            // An open list closes, and its button is next.
+            path.clear();
+        } else {
+            path.push(std::iter::successors(widget.prev_sibling(), WidgetExt::prev_sibling).count());
+        }
+        focus = Some(parent);
+    }
+    clear(container);
+    fill();
+    let mut place = container.clone().upcast::<gtk::Widget>();
+    for index in path.iter().rev() {
+        let Some(child) = std::iter::successors(place.first_child(), WidgetExt::next_sibling).nth(*index)
+        else {
+            break;
+        };
+        place = child;
+    }
+    if place != *container {
+        place.grab_focus();
+    }
+}
+
+/// Runs blocking work on another thread and continues here with its result, or with nothing if it broke off.
 pub fn background<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
-    then: impl FnOnce(T) + 'static,
+    then: impl FnOnce(Option<T>) + 'static,
 ) {
     glib::spawn_future_local(async move {
-        if let Ok(result) = gtk::gio::spawn_blocking(work).await {
-            then(result);
-        }
+        then(gtk::gio::spawn_blocking(work).await.ok());
     });
 }

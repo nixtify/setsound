@@ -2,8 +2,10 @@
 
 mod autostart;
 mod config;
+mod cover;
 mod groups;
 mod listener;
+mod media;
 mod paths;
 mod server;
 mod signal;

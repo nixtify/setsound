@@ -34,6 +34,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 signal-hook = "0.4.6"
 toml = "1"
+ureq = { version = "3.6", default-features = false, features = ["platform-verifier", "rustls"] }
 
 [profile.release]
 lto = "thin"

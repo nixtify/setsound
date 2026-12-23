@@ -3,6 +3,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
+    panic::{AssertUnwindSafe, catch_unwind},
     rc::Rc,
     sync::Arc,
 };
@@ -54,11 +55,10 @@ impl Names {
         self.installed.replace(None);
     }
 
-    /// Looks up who is new, and calls `done` once they have a name. Says whether there is anybody.
-    pub fn learn(app: &Rc<App>, snapshot: &Snapshot, done: impl Fn(&Rc<App>) + 'static) {
+    /// Looks up who is new, and calls `done` once they have a name, with whether `seen` or a logo is new. Everybody else
+    /// is forgotten.
+    pub fn learn(app: &Rc<App>, origins: Vec<Clues>, done: impl Fn(&Rc<App>, bool) + 'static) {
         let names = &app.names;
-        let origins: Vec<Clues> =
-            snapshot.playing.iter().chain(&snapshot.recording).map(|stream| stream.clues.origin()).collect();
         // The number of a process can belong to another program later.
         names.known.borrow_mut().retain(|clues, _| origins.contains(clues));
         let mut unknown = origins;
@@ -74,26 +74,32 @@ impl Names {
                 let found: Vec<_> = unknown
                     .into_iter()
                     .map(|clues| {
-                        let app = who::identify(&clues, &installed);
+                        // This reads files of all kinds. One that is broken must not take the others along.
+                        let app = catch_unwind(AssertUnwindSafe(|| who::identify(&clues, &installed)))
+                            .unwrap_or_else(|_| who::by_word(&clues));
                         (clues, app)
                     })
                     .collect();
                 (installed, found)
             },
-            move |(installed, found)| {
+            move |result| {
                 let names = &app.names;
+                names.is_searching.set(false);
+                let Some((installed, found)) = result else { return };
                 names.installed.replace(Some(installed));
+                let mut is_listed = false;
                 for (clues, found) in found {
                     let logo = found.pictures.iter().find_map(icon);
                     let mut logos = names.logos.borrow_mut();
+                    is_listed |= !logos.contains_key(&found.name);
                     let known = logos.entry(found.name.clone()).or_default();
-                    if known.is_none() {
+                    if known.is_none() && logo.is_some() {
                         *known = logo;
+                        is_listed = true;
                     }
                     names.known.borrow_mut().insert(clues, found.name);
                 }
-                names.is_searching.set(false);
-                done(&app);
+                done(&app, is_listed);
             },
         );
     }

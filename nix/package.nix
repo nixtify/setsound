@@ -6,6 +6,7 @@
   gtk4,
   gtk4-layer-shell,
   libpulseaudio,
+  aws-lc,
 }:
 let
   manifest = (lib.importTOML ../Cargo.toml).package;
@@ -33,6 +34,8 @@ rustPlatform.buildRustPackage {
     gtk4
     gtk4-layer-shell
     libpulseaudio
+    # For covers from the web. Nixpkgs builds Rust programs against its own copy.
+    aws-lc
   ];
   postInstall = ''
     id=io.github.nixtify.setsound

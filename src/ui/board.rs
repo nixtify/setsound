@@ -147,6 +147,8 @@ impl List {
         let empty = label(empty, &["dim", "empty"]);
         let content = column(0.0);
         content.add_css_class("list");
+        // The fading at its ends must not reach over round corners.
+        content.set_overflow(gtk::Overflow::Hidden);
         content.append(&empty);
         // Only the list scrolls when there are many apps. The devices always stay in sight.
         let scroller = gtk::ScrolledWindow::builder().child(&rows).build();

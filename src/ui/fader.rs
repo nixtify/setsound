@@ -117,10 +117,11 @@ impl Fader {
         self.imp().is_held.get()
     }
 
-    /// Shows a volume. Without `loud` the slider ends at 100%, unless the volume is already beyond that.
+    /// Shows a volume. Without `loud` the slider ends at 100%, unless the volume is already beyond that. While somebody
+    /// holds it, its end stays where it is.
     pub fn show(&self, value: f64, is_muted: bool, loud: bool) {
         let own = self.imp();
-        own.is_loud.set(loud || value > 1.005);
+        own.is_loud.set(loud || value > 1.005 || (own.is_held.get() && own.is_loud.get()));
         own.is_muted.set(is_muted);
         self.set_value(value);
     }
@@ -477,7 +478,7 @@ impl Fader {
 }
 
 /// The closest whole size that leaves as many whole pixels on one side as on the other.
-fn whole(size: f32, room: f32) -> f32 {
+pub fn whole(size: f32, room: f32) -> f32 {
     room - 2.0 * ((room - size) / 2.0).round()
 }
 

@@ -64,6 +64,13 @@ impl Channel {
         Self::new(app, kind, name, layout)
     }
 
+    /// Nothing but the volume of an app that is already named elsewhere.
+    pub fn volume(app: &Rc<App>, name: &str) -> Self {
+        let channel = Self::new(app, Kind::Playing, name, Layout::Columns);
+        channel.root.remove(&channel.head);
+        channel
+    }
+
     fn new(app: &Rc<App>, kind: Kind, name: &str, layout: Layout) -> Self {
         let is_main = name.is_empty();
         let is_upright = layout == Layout::Mixer;
@@ -81,6 +88,10 @@ impl Channel {
                 move || {
                     if let Some(parts) = parts.upgrade() {
                         parts.toggle_mute(&app);
+                        if !parts.mute.button.has_focus() {
+                            // The keys go on with what was clicked last.
+                            parts.fader.grab_focus();
+                        }
                     }
                 }
             );
@@ -320,7 +331,7 @@ impl Parts {
                 return glib::ControlFlow::Continue;
             }
             parts.touched.set(None);
-            app.show_sound();
+            app.show_all();
             glib::ControlFlow::Break
         });
     }
@@ -352,5 +363,6 @@ impl Parts {
                 server.move_to(stream, device);
             }
         });
+        self.fader.grab_focus();
     }
 }

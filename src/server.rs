@@ -201,7 +201,10 @@ impl Inner {
     /// Asks for everything at once. That is a handful of small messages over a connection that is already there.
     fn read(self: &Rc<Self>) {
         let context = self.context.borrow();
-        let Some(context) = &*context else { return };
+        // It can be gone already, before anybody was told.
+        let Some(context) = context.as_ref().filter(|context| context.get_state() == State::Ready) else {
+            return;
+        };
         let answers = Rc::new(Answers {
             inner: Rc::downgrade(self),
             connection: self.connection.get(),

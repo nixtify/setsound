@@ -84,6 +84,11 @@ pub fn identify(clues: &Clues, installed: &[Entry]) -> App {
     find(clues, process.as_ref(), window.as_ref(), installed)
 }
 
+/// Only what the app says about itself, for when nothing else can be found out.
+pub fn by_word(clues: &Clues) -> App {
+    find(clues, None, None, &[])
+}
+
 /// Browsers and the like play sound in a helper process, while the window belongs to the main one.
 fn window_of(process: &Process, windows: &[Window]) -> Option<Window> {
     process.family().into_iter().find_map(|id| windows.iter().find(|window| window.process == id).cloned())

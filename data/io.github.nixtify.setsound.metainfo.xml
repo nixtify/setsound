@@ -8,7 +8,7 @@
   <description>
     <p>
       A panel that pops up on a shortcut. It sets the volume of your speakers, your microphone and every app,
-      and says which device each app uses.
+      and says which device each app uses. A player beside it shows and controls what is playing.
     </p>
   </description>
   <launchable type="desktop-id">io.github.nixtify.setsound.desktop</launchable>

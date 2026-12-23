@@ -19,6 +19,8 @@ use crate::{
 pub struct Color(u8, u8, u8);
 
 impl Color {
+    pub const BLACK: Self = Self(0, 0, 0);
+
     pub fn parse(text: &str) -> Option<Self> {
         let hex = text.trim().strip_prefix('#')?;
         if hex.len() != 6 || !hex.is_ascii() {
@@ -26,6 +28,10 @@ impl Color {
         }
         let part = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
         Some(Self(part(0)?, part(2)?, part(4)?))
+    }
+
+    pub fn parts(self) -> [u8; 3] {
+        [self.0, self.1, self.2]
     }
 
     pub fn mix(self, other: Self, amount: f32) -> Self {

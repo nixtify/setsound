@@ -12,6 +12,8 @@ uses. It works with PipeWire and PulseAudio, and follows the colors, corners and
 - **Two layouts**: two columns, or a mixer with upright sliders.
 - **Up to 150%** if you allow it.
 - **Mute means mute.** Moving a slider never ends it, only the button does.
+- **A player beside it** for music and videos, with a spinning record, a disc or the plain cover. If several apps play,
+  one is large and the others wait below it. A click swaps them.
 
 ## Install
 
@@ -25,7 +27,10 @@ Update it later with:
 
 ```bash
 nix profile upgrade setsound
+setsound --quit
 ```
+
+The second command ends the old version. The next press of the shortcut starts the new one.
 
 To try it without installing:
 
@@ -108,10 +113,22 @@ Switch "Keep ready" off before you uninstall setsound, so that the service goes 
 | `Page Up`, `Page Down` | Change it in larger steps |
 | `Home`, `End` | 0% and 100% |
 | `M` | Mute or unmute |
+| `Space` | Play or pause |
 | `Ctrl` `,` | Settings |
 | `Esc` | Back, or close |
 
 In a list that is too long for the window, the mouse wheel scrolls instead.
+
+## Player
+
+It appears by itself as soon as an app that supports MPRIS plays something, which nearly all browsers and music players
+do. The settings put it on the left, on the right or away, and choose how it looks:
+
+- **Cover:** a record that turns with the cover in its middle, a disc, or the plain cover with round or square corners.
+- **Progress:** a wave, a bar or dots. Drag it to jump.
+- **Center:** the sound alone in the middle of the monitor, or both panels together.
+
+Covers from the web are loaded from the address that the app gives, and are not stored.
 
 ## Settings
 

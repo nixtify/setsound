@@ -1,5 +1,6 @@
 //! The interface. One process that can wait in the background with its window ready to show.
 
+mod art;
 mod board;
 mod channel;
 mod fader;
@@ -7,6 +8,9 @@ mod motion;
 mod mute;
 mod names;
 mod picker;
+mod player;
+mod progress;
+mod record;
 mod settings;
 mod style;
 mod widgets;
@@ -30,11 +34,14 @@ use crate::{
     autostart::{self, Autostart},
     config::Settings,
     listener,
+    media::{Media, Player},
     server::{Event, Server},
     signal,
     sound::Snapshot,
     theme::{self, Color, Theme},
+    who::Clues,
 };
+use art::Covers;
 use names::Names;
 use widgets::background;
 
@@ -74,6 +81,9 @@ pub struct Look {
     pub dim: Color,
     pub faint: Color,
     pub track: Color,
+    /// A record and the light on it. They look the same in every theme, or nearly so.
+    pub vinyl: Color,
+    pub gloss: Color,
     /// 0 is square, 1 is round.
     pub corners: f32,
     pub animations: bool,
@@ -82,6 +92,11 @@ pub struct Look {
 impl Look {
     fn new(theme: &Theme) -> Self {
         let palette = &theme.palette;
+        let (dark, light) = if palette.is_dark() {
+            (palette.surface.mix(Color::BLACK, 0.55), palette.on_surface)
+        } else {
+            (palette.on_surface.mix(Color::BLACK, 0.55), palette.surface)
+        };
         Self {
             primary: palette.primary,
             secondary: palette.secondary,
@@ -90,6 +105,8 @@ impl Look {
             dim: palette.on_surface_variant,
             faint: palette.surface_container.mix(palette.on_surface_variant, 0.45),
             track: palette.surface_container.mix(palette.on_surface, 0.16),
+            vinyl: dark.mix(palette.primary, 0.06),
+            gloss: light,
             corners: theme.corners.min(1.0),
             animations: theme.animations,
         }
@@ -134,6 +151,12 @@ pub struct App {
     server: RefCell<Option<Server>>,
     /// What the server said last, or nothing without a connection.
     snapshot: RefCell<Option<Snapshot>>,
+    /// Only there while the player is switched on.
+    media: RefCell<Option<Media>>,
+    players: RefCell<Vec<Player>>,
+    covers: Covers,
+    /// The size of the monitor where the window was last.
+    monitor: Cell<Option<(i32, i32)>>,
     names: Names,
     /// Keeps the program alive without a window.
     hold: RefCell<Option<gio::ApplicationHoldGuard>>,
@@ -164,6 +187,11 @@ pub fn run(background: bool) -> ExitCode {
             if quietly.take() { app.get_ready() } else { app.toggle_with_sound() }
         }
     });
+    if background && application.register(gio::Cancellable::NONE).is_ok() && application.is_remote() {
+        // Somebody else was faster and is ready already. Going on would open the window there. This does not return,
+        // because GTK complains about applications that are dropped before they ran.
+        std::process::exit(0);
+    }
     application.run_with_args::<&str>(&[]).into()
 }
 
@@ -206,6 +234,10 @@ impl App {
             page: Cell::new(Page::Sound),
             server: RefCell::default(),
             snapshot: RefCell::default(),
+            media: RefCell::default(),
+            players: RefCell::default(),
+            covers: Covers::default(),
+            monitor: Cell::default(),
             names: Names::default(),
             hold: RefCell::default(),
             monitors: RefCell::default(),
@@ -231,6 +263,7 @@ impl App {
         app.stay_or_leave();
         app.start_with_desktop();
         app.connect_server();
+        app.connect_media();
         app
     }
 
@@ -248,18 +281,16 @@ impl App {
 
     /// The first press of the shortcut should be as fast as all others.
     fn start_with_desktop(self: &Rc<Self>) {
-        let ready = self.settings.borrow().ui.ready;
+        autostart::want(self.settings.borrow().ui.ready);
         let app = Rc::clone(self);
-        background(
-            move || autostart::set(ready),
-            move |result| {
-                match result {
-                    Ok(result) => app.autostart.set(ready.then_some(result)),
-                    Err(error) => app.tell(format!("{error:#}"), true),
-                }
-                app.show_settings();
-            },
-        );
+        background(autostart::settle, move |result| {
+            match result {
+                Some(Ok(result)) => app.autostart.set(result),
+                Some(Err(error)) => app.tell(format!("{error:#}"), true),
+                None => {}
+            }
+            app.show_settings();
+        });
     }
 
     /// Listens to the command behind the shortcut.
@@ -300,7 +331,7 @@ impl App {
 
     /// Like `toggle`, but does not open an empty window right after the start.
     fn toggle_with_sound(self: &Rc<Self>) {
-        if self.snapshot.borrow().is_some() {
+        if self.is_open() || self.snapshot.borrow().is_some() {
             self.toggle();
             return;
         }
@@ -327,7 +358,7 @@ impl App {
                 if app.notice.borrow().is_none() {
                     app.tell(NO_SERVER, true);
                 }
-                app.show_sound();
+                app.show_all();
             }
             Event::Refused => app.tell("The sound server did not accept that", true),
         });
@@ -338,20 +369,34 @@ impl App {
         if self.notice.borrow().as_ref().is_some_and(|notice| notice.text == NO_SERVER) {
             self.hush();
         }
-        Names::learn(self, &snapshot, |app| {
-            // Others may have started to play in the meantime.
-            let snapshot = app.snapshot.borrow().clone();
-            if let Some(snapshot) = snapshot {
-                app.sound_changed(snapshot);
-            }
-            app.show_settings();
-        });
-        let is_complete = self.names.know_all(&snapshot);
         self.snapshot.replace(Some(snapshot));
+        self.learn();
+        self.show_all();
+    }
+
+    /// Finds out who is behind everything that is new.
+    fn learn(self: &Rc<Self>) {
+        let mut origins: Vec<Clues> = self.players.borrow().iter().map(player::clues).collect();
+        if let Some(snapshot) = &*self.snapshot.borrow() {
+            let streams = snapshot.playing.iter().chain(&snapshot.recording);
+            origins.extend(streams.map(|stream| stream.clues.origin()));
+        }
+        Names::learn(self, origins, |app, is_listed| {
+            // Others may have started to play in the meantime.
+            app.learn();
+            app.show_all();
+            if is_listed {
+                app.show_settings();
+            }
+        });
+    }
+
+    fn show_all(self: &Rc<Self>) {
         if self.is_open() {
             self.show_sound();
+            self.show_player();
         }
-        if is_complete {
+        if self.snapshot.borrow().as_ref().is_some_and(|snapshot| self.names.know_all(snapshot)) {
             self.open_if_wanted();
         }
     }
@@ -401,9 +446,11 @@ impl App {
         self.provider.load_from_string(&style::sheet(&theme, scale()));
         if let Some(view) = &*self.view.borrow() {
             view.board.borrow().redraw();
+            view.deck.redraw();
         }
         if let Some(settings) = gtk::Settings::default() {
-            // Dialogs that GTK brings along choose their own colors. New versions have a better name for it.
+            // What the style sheet leaves alone comes from GTK, which has a light and a dark version. New versions have
+            // a better name for it.
             let scheme = if theme.palette.is_dark() { "dark" } else { "light" };
             if !choose(&settings, "gtk-interface-color-scheme", scheme) {
                 settings.set_gtk_application_prefer_dark_theme(theme.palette.is_dark());
@@ -470,6 +517,10 @@ impl App {
             self.replace_board();
         } else if before.sound != after.sound {
             self.show_sound();
+        }
+        if before.player != after.player || before.sound != after.sound {
+            self.connect_media();
+            self.show_player();
         }
         if before.ui.ready != after.ui.ready {
             self.stay_or_leave();

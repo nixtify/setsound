@@ -33,6 +33,8 @@ impl Mute {
             .valign(Align::Center)
             .build();
         let button = gtk::Button::builder().child(&area).css_classes(["mute"]).valign(Align::Center).build();
+        // After a click, the space bar still belongs to the player.
+        button.set_focus_on_click(false);
         button.set_halign(Align::Center);
         if is_main {
             button.add_css_class("main");

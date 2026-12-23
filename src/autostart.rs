@@ -7,6 +7,10 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use anyhow::{Context, Result, ensure};
@@ -27,8 +31,24 @@ pub enum Autostart {
     NoSession,
 }
 
-/// Adds or removes the service. It waits for systemd, so it belongs on another thread.
-pub fn set(wanted: bool) -> Result<Autostart> {
+/// What the settings say now, while an earlier change may still be on its way.
+static WANTED: AtomicBool = AtomicBool::new(false);
+static TURN: Mutex<()> = Mutex::new(());
+
+pub fn want(wanted: bool) {
+    WANTED.store(wanted, Ordering::SeqCst);
+}
+
+/// Does what was wanted last. It waits for systemd, so it belongs on another thread. Says nothing if the program should
+/// not start with the desktop.
+pub fn settle() -> Result<Option<Autostart>> {
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let wanted = WANTED.load(Ordering::SeqCst);
+    Ok(wanted.then_some(set(wanted)?))
+}
+
+/// Adds or removes the service.
+fn set(wanted: bool) -> Result<Autostart> {
     let file = paths::config_home().join("systemd/user").join(service());
     let current = fs::read_to_string(&file).ok();
     let is_ours = current.as_ref().is_none_or(|text| text.starts_with(MARK));
@@ -54,7 +74,11 @@ pub fn set(wanted: bool) -> Result<Autostart> {
     let text = unit(&command);
     if current.as_ref() != Some(&text) {
         util::write_atomic(&file, text.as_bytes(), 0o644)?;
-        systemctl(&["enable", &service()])?;
+        if let Err(error) = systemctl(&["enable", &service()]) {
+            // The next start would take the file for a sign that all is well.
+            let _ = fs::remove_file(&file);
+            return Err(error);
+        }
     }
     Ok(Autostart::Works)
 }
